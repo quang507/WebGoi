@@ -212,46 +212,146 @@
     $$('video[data-lazy]').forEach((v) => new IntersectionObserver((es) => es.forEach((x) => { x.isIntersecting ? v.play().catch(() => {}) : v.pause(); }), { threshold: .35 }).observe(v));
   } else $$('.reveal').forEach((n) => n.classList.add('is-in'));
 
-  /* ---------- Section 03: Slider Tính Giá Nhanh vuabaobigiay ---------- */
+  /* ---------- Section 03: Engine Tính Giá Nhanh Chuẩn Xưởng GÓI (Atelier & Industrial Matrix) ---------- */
   const quoteCalc = $('[data-quote-calculator]');
   if (quoteCalc) {
     const slider = $('#calc-qty-slider', quoteCalc);
     const qtyDisplay = $('#calc-qty-display', quoteCalc);
     const unitDisplay = $('#calc-unit-display', quoteCalc);
     const totalDisplay = $('#calc-total-display', quoteCalc);
+    const specNote = $('#calc-spec-note', quoteCalc);
     const phoneInput = $('#calc-phone-input', quoteCalc);
     const submitBtn = $('#calc-zalo-submit', quoteCalc);
     const typeBtns = $$('[data-type-btn]', quoteCalc);
+    const optCan = $('#calc-opt-can', quoteCalc);
+    const optEp = $('#calc-opt-ep', quoteCalc);
 
     const qtySteps = [50, 100, 200, 500, 1000, 2000, 5000];
-    const discountFactor = [1.25, 1.0, 0.88, 0.72, 0.60, 0.52, 0.44];
 
-    let currentBase = 18500;
+    let currentType = "am-duong";
     let currentTypeName = "Hộp Cứng Âm Dương";
+
+    function computePackagingCost(type, l, w, h, qty, can, epKim) {
+      // 1. Dieline unfolding (Kích thước phôi trải thực tế - cm)
+      let wTrai = 0, hTrai = 0;
+      if (type === 'tui-giay') {
+        wTrai = (l + w) * 2 + 2.0;       // ngang + hong + mép dán
+        hTrai = h + (w * 0.75) + 3.0;    // cao + đáy + miệng gấp
+      } else if (type === 'am-duong' || type === 'quai-xach') {
+        wTrai = l + (2 * h) + 3.0;
+        hTrai = w + (2 * h) + 3.0;
+      } else if (type === 'nam-cham') {
+        wTrai = l + (2 * h) + 4.0;
+        hTrai = (w * 2) + h + 5.0;
+      } else if (type === 'mailer') {
+        wTrai = l + (2 * h) + 4.0;
+        hTrai = (w * 2) + (h * 3) + 6.0;
+      } else {
+        wTrai = l + (2 * h) + 3.0;
+        hTrai = w + (2 * h) + 3.0;
+      }
+
+      const areaM2 = (wTrai * hTrai) / 10000.0; // m2 mỗi con
+
+      // 2. Định phí khởi động ca máy (Fixed Setup Cost)
+      let setupCost = 850000; // Offset 4 màu + kẽm + canh máy + lên khuôn bế sẵn
+      if (type === 'mailer') setupCost = 450000;
+      else if (type === 'tui-giay') setupCost = 550000;
+      else if (type === 'quai-xach') setupCost = 650000;
+
+      // 3. Biến phí vật tư cơ sở (Variable Unit Cost)
+      let baseMaterial = 0;
+      let assembly = 0;
+
+      if (type === 'am-duong') {
+        // Carton lạnh 1200gsm bồi giấy Ivory/Couche 250gsm
+        baseMaterial = 9500 * (areaM2 / 0.12);
+        assembly = 3500; // phay rãnh V, dán góc, thụt nắp & đáy tự động
+      } else if (type === 'nam-cham') {
+        // Carton lạnh 1200gsm + 2-4 viên nam châm N52 + khay mút EVA nhung
+        baseMaterial = 14000 * (areaM2 / 0.15);
+        assembly = 6500;
+      } else if (type === 'mailer') {
+        // Sóng E 3 lớp mộc, bế dây xé
+        baseMaterial = 2600 * (areaM2 / 0.18);
+        assembly = 800;
+      } else if (type === 'quai-xach') {
+        baseMaterial = 15000 * (areaM2 / 0.16);
+        assembly = 5500;
+      } else { // tui-giay
+        baseMaterial = 3200 * (areaM2 / 0.15);
+        assembly = 1800; // xỏ quai dù xỏ mắt cáo + dán đáy
+      }
+
+      // 4. Phụ phí cán màng nhiệt
+      let canCost = 0;
+      if (can === 'mo') canCost = 900 * (areaM2 / 0.12);
+      else if (can === 'bong') canCost = 750 * (areaM2 / 0.12);
+
+      // 5. Phụ phí ép kim (Foil Stamping)
+      let epSetup = 0;
+      let epUnit = 0;
+      if (epKim === 1) {
+        epSetup = 220000; // khuôn kẽm 1 vị trí
+        epUnit = 400;     // màng nhũ + công dập
+      } else if (epKim === 2) {
+        epSetup = 400000;
+        epUnit = 750;
+      }
+
+      // 6. Tính tổng chi phí xưởng với hệ số hao hụt quy mô
+      const totalFixed = setupCost + epSetup;
+      const totalVariableUnit = baseMaterial + assembly + canCost + epUnit;
+      const haoHutFactor = qty >= 500 ? 1.05 : (qty >= 200 ? 1.10 : 1.15);
+
+      const totalCost = totalFixed + (totalVariableUnit * qty * haoHutFactor);
+      const unitPrice = Math.max(2500, Math.round(totalCost / qty / 100) * 100);
+      const totalPrice = unitPrice * qty;
+
+      return {
+        wTrai: Math.round(wTrai * 10) / 10,
+        hTrai: Math.round(hTrai * 10) / 10,
+        unitPrice: unitPrice,
+        totalPrice: totalPrice
+      };
+    }
 
     function updateCalc() {
       const stepIdx = parseInt(slider.value, 10);
       const qty = qtySteps[stepIdx];
-      const factor = discountFactor[stepIdx];
-      const unitPrice = Math.round(currentBase * factor);
-      const totalPrice = unitPrice * qty;
+
+      const l = parseFloat(($('#calc-dim-l', quoteCalc) && $('#calc-dim-l', quoteCalc).value) || 22);
+      const w = parseFloat(($('#calc-dim-w', quoteCalc) && $('#calc-dim-w', quoteCalc).value) || 16);
+      const h = parseFloat(($('#calc-dim-h', quoteCalc) && $('#calc-dim-h', quoteCalc).value) || 6.5);
+
+      const can = optCan ? optCan.value : "mo";
+      const epKim = optEp ? parseInt(optEp.value, 10) : 0;
+
+      const res = computePackagingCost(currentType, l, w, h, qty, can, epKim);
 
       if (qtyDisplay) qtyDisplay.textContent = (qty === 5000 ? "5.000+ cái" : qty + " cái");
-      if (unitDisplay) unitDisplay.textContent = vnd(unitPrice) + " / cái";
-      if (totalDisplay) totalDisplay.textContent = vnd(totalPrice);
+      if (unitDisplay) unitDisplay.textContent = vnd(res.unitPrice) + " / cái";
+      if (totalDisplay) totalDisplay.textContent = vnd(res.totalPrice);
+      if (specNote) {
+        specNote.textContent = "Khổ phôi: " + res.wTrai + " × " + res.hTrai + " cm · In Offset 4 màu" + (epKim > 0 ? " · Ép kim nhũ" : "");
+      }
 
-      const l = ($('#calc-dim-l', quoteCalc) && $('#calc-dim-l', quoteCalc).value) || "22";
-      const w = ($('#calc-dim-w', quoteCalc) && $('#calc-dim-w', quoteCalc).value) || "16";
-      const h = ($('#calc-dim-h', quoteCalc) && $('#calc-dim-h', quoteCalc).value) || "6.5";
       const phone = phoneInput ? phoneInput.value.trim() : "";
+      const canTxt = can === "mo" ? "Cán màng mờ" : (can === "bong" ? "Cán màng bóng" : "Không cán");
+      const epTxt = epKim === 1 ? "Ép kim 1 vị trí" : (epKim === 2 ? "Ép kim 2 vị trí" : "Không ép kim");
 
-      const msg = "GÓI ơi, mình muốn nhận báo giá cho dòng: " + currentTypeName + 
-                " | Số lượng: " + qty + " cái" +
-                " | Kích thước: " + l + "x" + w + "x" + h + "cm" +
-                (phone ? " | SĐT: " + phone : "") +
-                ". Kiểm tra kho khuôn sẵn giúp mình nhé!";
+      const ticket = "[YÊU CẦU BÁO GIÁ XƯỞNG GÓI Q12]\n" +
+                     "• Dòng sản phẩm: " + currentTypeName + "\n" +
+                     "• Kích thước: " + l + " x " + w + " x " + h + " cm (Khổ phôi: " + res.wTrai + " x " + res.hTrai + " cm)\n" +
+                     "• Quy cách: " + canTxt + " · " + epTxt + "\n" +
+                     "• Số lượng: " + qty + " cái\n" +
+                     "• Đơn giá ước tính: " + vnd(res.unitPrice) + " / cái\n" +
+                     "• Tổng dự kiến: " + vnd(res.totalPrice) + " (Miễn phí 100% tiền khuôn dao sẵn)\n" +
+                     (phone ? "• SĐT liên hệ: " + phone + "\n" : "") +
+                     "Nhờ xưởng kiểm tra kho khuôn khớp kích thước và lên maket 3D giúp mình nhé!";
+
       if (submitBtn) {
-        submitBtn.href = "https://zalo.me/0387365020?text=" + encodeURIComponent(msg);
+        submitBtn.href = "https://zalo.me/0387365020?text=" + encodeURIComponent(ticket);
       }
     }
 
@@ -259,8 +359,17 @@
       btn.addEventListener('click', () => {
         typeBtns.forEach((b) => b.classList.remove('is-active'));
         btn.classList.add('is-active');
-        currentBase = parseInt(btn.getAttribute('data-base'), 10) || 18500;
+        currentType = btn.getAttribute('data-type-btn') || 'am-duong';
         currentTypeName = btn.textContent.trim();
+
+        // Tự động gán kích thước chuẩn của dòng sản phẩm nếu có
+        const defL = btn.getAttribute('data-default-l');
+        const defW = btn.getAttribute('data-default-w');
+        const defH = btn.getAttribute('data-default-h');
+        if (defL && $('#calc-dim-l', quoteCalc)) $('#calc-dim-l', quoteCalc).value = defL;
+        if (defW && $('#calc-dim-w', quoteCalc)) $('#calc-dim-w', quoteCalc).value = defW;
+        if (defH && $('#calc-dim-h', quoteCalc)) $('#calc-dim-h', quoteCalc).value = defH;
+
         updateCalc();
       });
     });
@@ -269,6 +378,8 @@
     const dimL = $('#calc-dim-l', quoteCalc); if (dimL) dimL.addEventListener('input', updateCalc);
     const dimW = $('#calc-dim-w', quoteCalc); if (dimW) dimW.addEventListener('input', updateCalc);
     const dimH = $('#calc-dim-h', quoteCalc); if (dimH) dimH.addEventListener('input', updateCalc);
+    if (optCan) optCan.addEventListener('change', updateCalc);
+    if (optEp) optEp.addEventListener('change', updateCalc);
     if (phoneInput) phoneInput.addEventListener('input', updateCalc);
 
     updateCalc();
