@@ -170,17 +170,124 @@
     else { if (m) m.remove(); input.removeAttribute('aria-invalid'); }
   }
   document.addEventListener('input', function (e) { if (e.target.matches && e.target.matches('[name="sdt"][aria-invalid]')) markErr(e.target, false); });
+  // Động cơ tính giá công nghiệp chuẩn xưởng (kế thừa mô hình dieline & định phí từ Nghịch Túi Giấy)
+  function computePackagingCost(rawType, l, w, h, qtyRaw) {
+    var type = (rawType || '').toLowerCase();
+    var qty = parseInt(String(qtyRaw || '1000').replace(/\D/g, ''), 10) || 1000;
+    var L = parseFloat(l), W = parseFloat(w), H = parseFloat(h);
+
+    var isHopCung = /cứng|nam châm|âm dương/i.test(type);
+    var isHopQuaiXach = /quai xách/i.test(type);
+    var isTuiGiay = /túi/i.test(type);
+    var isTemDai = /tem|đai/i.test(type);
+
+    if (isNaN(L) || L <= 0 || isNaN(W) || W <= 0) {
+      if (isHopCung) { L = 22; W = 16; H = 6.5; }
+      else if (isHopQuaiXach) { L = 13; W = 11; H = 18; }
+      else if (isTuiGiay) { L = 25; W = 10; H = 30; }
+      else if (isTemDai) { L = 5; W = 10; H = 0; }
+      else { L = 18; W = 12; H = 6; }
+    }
+    if (isNaN(H) || H < 0) H = (isTemDai ? 0 : 5);
+
+    var wTrai = 0, hTrai = 0;
+    var setupCost = 0, baseMaterial = 0, assembly = 0, canCost = 0;
+
+    if (isTuiGiay) {
+      wTrai = (L + W) * 2 + 2;
+      hTrai = H + (W * 0.75) + 3;
+      var dt = (wTrai * hTrai) / 10000;
+      setupCost = 550000;
+      baseMaterial = 3200 * (dt / 0.15);
+      assembly = 1800;
+      canCost = 800 * (dt / 0.15);
+    } else if (isHopCung) {
+      wTrai = L + 2 * H + 3;
+      hTrai = W + 2 * H + 3;
+      var dt = (wTrai * hTrai) / 10000;
+      setupCost = 850000;
+      baseMaterial = 9500 * (dt / 0.12);
+      assembly = 3500;
+      canCost = 900 * (dt / 0.12);
+    } else if (isHopQuaiXach) {
+      wTrai = L + 2 * H + 3.5;
+      hTrai = W + 2 * H + 3.5;
+      var dt = (wTrai * hTrai) / 10000;
+      setupCost = 650000;
+      baseMaterial = 14000 * (dt / 0.16);
+      assembly = 5500;
+      canCost = 900 * (dt / 0.16);
+    } else if (isTemDai) {
+      wTrai = L;
+      hTrai = W;
+      var dt = (wTrai * hTrai) / 10000;
+      setupCost = 250000;
+      baseMaterial = 350 * (dt / 0.005);
+      assembly = 150;
+      canCost = 100 * (dt / 0.005);
+    } else {
+      wTrai = L + 2 * H + 3;
+      hTrai = 2 * W + 3 * H + 4;
+      var dt = (wTrai * hTrai) / 10000;
+      setupCost = 450000;
+      baseMaterial = 2600 * (dt / 0.15);
+      assembly = 800;
+      canCost = 700 * (dt / 0.15);
+    }
+
+    var haoHut = (qty >= 500) ? 1.05 : ((qty >= 200) ? 1.10 : 1.15);
+    var variablePerUnit = baseMaterial + assembly + canCost;
+    var totalCost = setupCost + (variablePerUnit * qty * haoHut);
+    var unitPrice = Math.round((totalCost / qty) / 100) * 100;
+    var totalPrice = unitPrice * qty;
+
+    return {
+      L: L, W: W, H: H,
+      wTrai: Math.round(wTrai * 10) / 10,
+      hTrai: Math.round(hTrai * 10) / 10,
+      unitPrice: unitPrice,
+      totalPrice: totalPrice,
+      qty: qty
+    };
+  }
+
   $$('form[data-quote]').forEach(function (form) {
     var STEPS = $$('[data-name="Các Nấc Số Lượng"] p', form), track = form.querySelector('[data-slider-track]');
     var fill = form.querySelector('[data-slider-fill]'), thumb = form.querySelector('[data-slider-thumb]');
     var qtyP = $$('[data-name="Qty Header"] p', form)[1], sum = $$('[data-name="Summary"] span', form)[1];
     var pills = $$('[data-name="Types"] > *', form), type = pills[0] ? pills[0].textContent.trim() : '';
     var qty = qtyP ? qtyP.textContent.replace(/\s*cái/, '').trim() : '1.000';
+    var v = function (n) { var x = form.querySelector('[name="' + n + '"]'); return x ? x.value.trim() : ''; };
     function render() {
       if (qtyP) qtyP.textContent = qty + ' cái';
-      if (sum) sum.textContent = type + ' · ' + qty + ' cái';
+      var c = computePackagingCost(type, v('dai'), v('rong'), v('cao'), qty);
+      form._lastCost = c;
+      if (sum) {
+        sum.innerHTML = type + ' · ' + qty + ' cái &nbsp;—&nbsp; <strong style="color:var(--brand-red, #D7262B);font-weight:700">~' + c.unitPrice.toLocaleString('vi-VN') + 'đ/cái</strong> <span style="opacity:0.8;font-size:0.9em">(Tổng ~' + c.totalPrice.toLocaleString('vi-VN') + 'đ · Phôi ' + c.wTrai + '×' + c.hTrai + 'cm)</span>';
+      }
     }
-    pills.forEach(function (it) { it.addEventListener('click', function () { type = it.textContent.trim(); render(); }); });
+    pills.forEach(function (it) {
+      it.style.cursor = 'pointer';
+      it.addEventListener('click', function () {
+        type = it.textContent.trim();
+        pills.forEach(function (p) {
+          var isCur = (p === it);
+          p.classList.toggle('fQ5QxQU', isCur);
+          p.classList.toggle('fQW9EIZ', !isCur);
+          var textP = p.querySelector('p');
+          if (textP) {
+            textP.classList.toggle('fw2SlbY', isCur);
+            textP.classList.toggle('frs0c6F', !isCur);
+          }
+        });
+        render();
+      });
+    });
+    ['dai', 'rong', 'cao'].forEach(function (name) {
+      var el = form.querySelector('[name="' + name + '"]');
+      if (el) el.addEventListener('input', render);
+    });
+    render();
     function scale() { return track.getBoundingClientRect().width / track.offsetWidth || 1; }
     function centers() {
       var r = track.getBoundingClientRect(), k = scale();
@@ -220,22 +327,38 @@
     var btn = form.querySelector('[data-quote-submit]');
     if (btn) btn.addEventListener('click', function (e) {
       e.preventDefault(); if (btn.classList.contains('is-sending')) return;
-      var v = function (n) { var x = form.querySelector('[name="' + n + '"]'); return x ? x.value.trim() : ''; };
       var phone = v('sdt').replace(/[\s.\-]/g, ''), box = form.querySelector('[name="sdt"]');
       if (!/^(0|\+?84)\d{9,10}$/.test(phone)) {
         markErr(box, true); return;
       }
       markErr(box, false);
       var dims = [v('dai'), v('rong'), v('cao')], hasDim = dims.some(Boolean);
+      var c = form._lastCost || computePackagingCost(type, v('dai'), v('rong'), v('cao'), qty);
       var msg = ['GÓI ơi, mình cần báo giá:',
         '• Loại: ' + type,
         '• Kích thước: ' + (hasDim ? dims.map(function (d) { return d || '?'; }).join(' × ') + ' cm' : 'chưa có, nhờ GÓI tư vấn'),
         '• Số lượng: ' + qty + ' cái',
+        '• Ước tính sơ bộ: ~' + c.unitPrice.toLocaleString('vi-VN') + 'đ/cái (Tổng ~' + c.totalPrice.toLocaleString('vi-VN') + 'đ)',
         '• Tên: ' + (v('ten') || '...'),
         '• SĐT Zalo: ' + phone,
         '• Giao tới: ' + (v('tinh') || '...')].join('\n');
-      track('generate_lead', { method: 'form_bao_gia', loai: type, so_luong: qty });
-      sending(btn, saveRequest({ source: 'form', page: location.pathname, ten: v('ten'), sdt: phone, tinh: v('tinh'), items: [{ loai: type, kichthuoc: hasDim ? dims.join('x') + ' cm' : '', sl: qty }], web: '' }));
+      track('generate_lead', { method: 'form_bao_gia', loai: type, so_luong: qty, gia_uoc_tinh: c.unitPrice });
+      sending(btn, saveRequest({
+        source: 'form',
+        page: location.pathname,
+        ten: v('ten'),
+        sdt: phone,
+        tinh: v('tinh'),
+        ghichu: 'Ước tính sơ bộ: ~' + c.unitPrice.toLocaleString('vi-VN') + 'đ/cái (Tổng ~' + c.totalPrice.toLocaleString('vi-VN') + 'đ · Phôi ' + c.wTrai + 'x' + c.hTrai + 'cm)',
+        items: [{
+          loai: type,
+          kichthuoc: hasDim ? dims.join('x') + ' cm' : '',
+          sl: qty,
+          gia_don_vi: c.unitPrice,
+          thanh_tien: c.totalPrice
+        }],
+        web: ''
+      }));
       copy(msg); toast('Đã chép nội dung báo giá. Dán vào khung chat Zalo của GÓI để gửi.');
       window.open(ZALO, '_blank', 'noopener');
     });
